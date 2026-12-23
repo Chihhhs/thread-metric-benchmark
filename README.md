@@ -48,6 +48,9 @@ ports/
     main.c               #   Entry point
     posix-host/          #   POSIX simulator config (Linux/macOS)
     cortex-m/            #   Cortex-M3 QEMU support (SVC dispatch, SysTick)
+    c906/                #   C906 support (PLIC interrupt, SBI console)
+    module-c906/         #   the tests as U-mode ThreadX modules on the C906
+  rtmux/                 # RTMux porting layer; RTMux's own build compiles it
   freertos/              # FreeRTOS porting layer
     tm_port.c            #   Porting layer (14 functions + cause-interrupt pair)
     main.c               #   Entry point
@@ -123,6 +126,8 @@ make threadx_posix_defconfig        # ThreadX + POSIX host
 make threadx_cortex_m_defconfig     # ThreadX + Cortex-M3 QEMU
 make freertos_posix_defconfig       # FreeRTOS + POSIX host
 make freertos_cortex_m_defconfig    # FreeRTOS + Cortex-M3 QEMU
+make threadx_c906_defconfig         # ThreadX + T-Head C906 (Milk-V Duo 256M)
+make threadx_module_c906_defconfig  # the same, as ThreadX modules in U-mode
 ```
 
 For interactive configuration with a menu interface:
@@ -130,8 +135,10 @@ For interactive configuration with a menu interface:
 make config
 ```
 
-The RTOS kernel is cloned automatically on first build (ThreadX from
-eclipse-threadx/threadx, FreeRTOS from FreeRTOS/FreeRTOS-Kernel).
+ThreadX is taken from `THREADX_ROOT`, by default `../threadx`, so its revision is
+yours to choose. FreeRTOS is cloned automatically on first build.
+
+Binaries go to `build/<target>/<config>/`.
 
 ### Common targets
 
@@ -172,6 +179,31 @@ Or run the QEMU script directly:
 ```shell
 scripts/qemu-run.sh tm_basic_processing -semihosting-config enable=on,target=native
 ```
+
+### C906 (Milk-V Duo 256M)
+
+Requires a bare-metal RV64 GCC and a ThreadX tree with
+`ports/risc-v64/gnu/example_build/milkv-duo256m`, whose `build.sh` calls this
+Makefile. `CFG` is `TX`, `TX100` (100 ticks per second) or `TXnc` (no error
+checking). `BOARD=virt` builds for QEMU `virt`, to check correctness only:
+```shell
+make threadx_c906_defconfig all BOARD=virt TM_TEST_DURATION=1 TM_TEST_CYCLES=1
+```
+
+`threadx_module_c906_defconfig` (`CFG=TXM`) builds the tests as U-mode modules,
+`tm_<test>.bin`. They do not boot by themselves: the resident that loads them
+comes from `ports_module/risc-v64/gnu/example_build/milkv-duo256m` in the
+ThreadX tree, and `build.sh --config TXM` builds both.
+
+On RTMux the tests are programs in its initramfs, `tm-basic` to `tm-memory`.
+Its build takes them from here when `TM_ROOT` names this tree:
+```shell
+make -C ../rtmux initramfs TM_ROOT=$PWD
+make -C ../rtmux check-thread-metric TM_ROOT=$PWD    # all eight in QEMU
+make check-rtmux-port RTMUX_DIR=../rtmux             # the porting layer itself
+```
+`tm-port-test` and `tm-capacity` also run on ThreadX. Both systems must print the
+same `STATUS` lines, or they are not running the same tests.
 
 ### Build options
 

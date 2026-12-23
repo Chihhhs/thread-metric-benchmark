@@ -6,9 +6,11 @@
 /* Thread-Metric Component -- Porting Layer (ThreadX) */
 
 
-/* Turn off ThreadX error checking. */
+/* Turn off ThreadX error checking.  The RISC-V build decides by itself: TX
+ * keeps the checks, as RTMux validates its system calls, and TXnc drops them.
+ */
 
-#ifndef TX_DISABLE_ERROR_CHECKING
+#if !defined(__riscv) && !defined(TX_DISABLE_ERROR_CHECKING)
 #define TX_DISABLE_ERROR_CHECKING
 #endif
 
@@ -38,7 +40,11 @@
 #include <stdint.h>
 #include <stdio.h>
 #include "tm_api.h"
+#ifdef TXM_MODULE
+#include "txm_module.h"
+#else
 #include "tx_api.h"
+#endif
 #include "tx_thread.h"
 
 
@@ -76,7 +82,11 @@
 
 /* Define the number of timer interrupt ticks per second. */
 
+#ifdef __riscv
+#define TM_THREADX_TICKS_PER_SECOND TX_TIMER_TICKS_PER_SECOND
+#else
 #define TM_THREADX_TICKS_PER_SECOND 100
+#endif
 
 #if defined(TM_ISR_VIA_THREAD) || defined(__arm__)
 extern bool tm_benchmark_interrupt_context_active(void);
@@ -158,20 +168,42 @@ void tm_threadx_benchmark_sync_complete(void)
 
 /* Define ThreadX data structures. */
 
+#ifdef TXM_MODULE
+/* The module manager only takes objects from its own pool, which the module
+ * cannot reach: keep pointers.
+ */
+static TX_THREAD *tm_thread_array[TM_THREADX_MAX_THREADS];
+static TX_QUEUE *tm_queue_array[TM_THREADX_MAX_QUEUES];
+static TX_SEMAPHORE *tm_semaphore_array[TM_THREADX_MAX_SEMAPHORES];
+static TX_BLOCK_POOL *tm_block_pool_array[TM_THREADX_MAX_MEMORY_POOLS];
+#define TM_OBJECT(array, id) (array[id])
+#define TM_OBJECT_ALLOCATE(array, id)                      \
+    (txm_module_object_allocate((VOID **) &(array)[id], \
+                                sizeof(*(array)[id])) == TX_SUCCESS)
+#else
 TX_THREAD tm_thread_array[TM_THREADX_MAX_THREADS];
 TX_QUEUE tm_queue_array[TM_THREADX_MAX_QUEUES];
 TX_SEMAPHORE tm_semaphore_array[TM_THREADX_MAX_SEMAPHORES];
 TX_BLOCK_POOL tm_block_pool_array[TM_THREADX_MAX_MEMORY_POOLS];
+#define TM_OBJECT(array, id) (&(array)[id])
+#define TM_OBJECT_ALLOCATE(array, id) 1
+#endif
 
 
 /* Define ThreadX object data areas. */
 
-unsigned char
+#ifdef __riscv
+#define TM_THREADX_AREA __attribute__((aligned(16)))
+#else
+#define TM_THREADX_AREA
+#endif
+
+TM_THREADX_AREA unsigned char
     tm_thread_stack_area[TM_THREADX_MAX_THREADS * TM_THREADX_THREAD_STACK_SIZE];
-unsigned char
+TM_THREADX_AREA unsigned char
     tm_queue_memory_area[TM_THREADX_MAX_QUEUES * TM_THREADX_QUEUE_SIZE];
-unsigned char tm_pool_memory_area[TM_THREADX_MAX_MEMORY_POOLS *
-                                  TM_THREADX_MEMORY_POOL_SIZE];
+TM_THREADX_AREA unsigned char tm_pool_memory_area[TM_THREADX_MAX_MEMORY_POOLS *
+                                                  TM_THREADX_MEMORY_POOL_SIZE];
 
 
 /* Define array to remember the test entry function. */
@@ -238,9 +270,12 @@ int tm_thread_create(int thread_id, int priority, void (*entry_function)(void))
     /* Remember the actual thread entry. */
     tm_thread_entry_functions[thread_id] = (void *) entry_function;
 
+    if (!TM_OBJECT_ALLOCATE(tm_thread_array, thread_id))
+        return TM_ERROR;
+
     /* Create the thread under ThreadX. */
     status = tx_thread_create(
-        &tm_thread_array[thread_id], "Thread-Metric test", tm_thread_entry,
+        TM_OBJECT(tm_thread_array, thread_id), "Thread-Metric test", tm_thread_entry,
         (ULONG) thread_id,
         &tm_thread_stack_area[thread_id * TM_THREADX_THREAD_STACK_SIZE],
         TM_THREADX_THREAD_STACK_SIZE, (UINT) priority, (UINT) priority,
@@ -267,13 +302,13 @@ int tm_thread_resume(int thread_id)
 #if defined(TM_ISR_VIA_THREAD) || defined(__arm__)
     if (tm_benchmark_interrupt_context_active()) {
         uint32_t primask = tm_threadx_benchmark_isr_enter();
-        status = tx_thread_resume(&tm_thread_array[thread_id]);
+        status = tx_thread_resume(TM_OBJECT(tm_thread_array, thread_id));
         tm_threadx_benchmark_isr_exit(primask);
     } else
 #endif
     /* Attempt to resume the thread. */
     {
-        status = tx_thread_resume(&tm_thread_array[thread_id]);
+        status = tx_thread_resume(TM_OBJECT(tm_thread_array, thread_id));
     }
 
     /* Determine if the thread resume was successful. */
@@ -295,7 +330,7 @@ int tm_thread_suspend(int thread_id)
         return TM_ERROR;
 
     /* Attempt to suspend the thread. */
-    status = tx_thread_suspend(&tm_thread_array[thread_id]);
+    status = tx_thread_suspend(TM_OBJECT(tm_thread_array, thread_id));
 
     /* Determine if the thread suspend was successful. */
     if (status == TX_SUCCESS)
@@ -321,8 +356,18 @@ void tm_thread_relinquish(void)
  */
 void tm_thread_sleep(int seconds)
 {
+#ifdef __riscv
+    unsigned long start, end;
+
+    /* Record the length of each interval in `time` ticks. */
+    __asm__ volatile("rdtime %0" : "=r"(start));
+#endif
     /* Attempt to sleep. */
     tx_thread_sleep(((UINT) seconds) * TM_THREADX_TICKS_PER_SECOND);
+#ifdef __riscv
+    __asm__ volatile("rdtime %0" : "=r"(end));
+    tm_printf("interval: time_ticks=%lu\n", end - start);
+#endif
 }
 
 
@@ -336,11 +381,14 @@ int tm_queue_create(int queue_id)
     if (queue_id < 0 || queue_id >= TM_THREADX_MAX_QUEUES)
         return TM_ERROR;
 
+    if (!TM_OBJECT_ALLOCATE(tm_queue_array, queue_id))
+        return TM_ERROR;
+
     /* Create the specified queue.  Message size is computed from the
      * actual width of unsigned long so LP64 and ILP32 both work.
      */
     status =
-        tx_queue_create(&tm_queue_array[queue_id], "Thread-Metric test",
+        tx_queue_create(TM_OBJECT(tm_queue_array, queue_id), "Thread-Metric test",
                         TM_THREADX_QUEUE_MSG_WORDS,
                         &tm_queue_memory_area[queue_id * TM_THREADX_QUEUE_SIZE],
                         TM_THREADX_QUEUE_SIZE);
@@ -365,7 +413,7 @@ int tm_queue_send(int queue_id, unsigned long *message_ptr)
         return TM_ERROR;
 
     /* Send the message to the specified queue. */
-    status = tx_queue_send(&tm_queue_array[queue_id], message_ptr, TX_NO_WAIT);
+    status = tx_queue_send(TM_OBJECT(tm_queue_array, queue_id), message_ptr, TX_NO_WAIT);
 
     /* Determine if the queue send was successful. */
     if (status == TX_SUCCESS)
@@ -388,7 +436,7 @@ int tm_queue_receive(int queue_id, unsigned long *message_ptr)
 
     /* Receive the message from the specified queue. */
     status =
-        tx_queue_receive(&tm_queue_array[queue_id], message_ptr, TX_NO_WAIT);
+        tx_queue_receive(TM_OBJECT(tm_queue_array, queue_id), message_ptr, TX_NO_WAIT);
 
     /* Determine if the queue receive was successful. */
     if (status == TX_SUCCESS)
@@ -408,8 +456,11 @@ int tm_semaphore_create(int semaphore_id)
     if (semaphore_id < 0 || semaphore_id >= TM_THREADX_MAX_SEMAPHORES)
         return TM_ERROR;
 
+    if (!TM_OBJECT_ALLOCATE(tm_semaphore_array, semaphore_id))
+        return TM_ERROR;
+
     /* Create semaphore. */
-    status = tx_semaphore_create(&tm_semaphore_array[semaphore_id],
+    status = tx_semaphore_create(TM_OBJECT(tm_semaphore_array, semaphore_id),
                                  "Thread-Metric test", 1);
 
     /* Determine if the semaphore create was successful. */
@@ -431,7 +482,7 @@ int tm_semaphore_get(int semaphore_id)
         return TM_ERROR;
 
     /* Get the semaphore. */
-    status = tx_semaphore_get(&tm_semaphore_array[semaphore_id], TX_NO_WAIT);
+    status = tx_semaphore_get(TM_OBJECT(tm_semaphore_array, semaphore_id), TX_NO_WAIT);
 
     /* Determine if the semaphore get was successful. */
     if (status == TX_SUCCESS)
@@ -454,13 +505,13 @@ int tm_semaphore_put(int semaphore_id)
 #if defined(TM_ISR_VIA_THREAD) || defined(__arm__)
     if (tm_benchmark_interrupt_context_active()) {
         uint32_t primask = tm_threadx_benchmark_isr_enter();
-        status = tx_semaphore_put(&tm_semaphore_array[semaphore_id]);
+        status = tx_semaphore_put(TM_OBJECT(tm_semaphore_array, semaphore_id));
         tm_threadx_benchmark_isr_exit(primask);
     } else
 #endif
     /* Put the semaphore. */
     {
-        status = tx_semaphore_put(&tm_semaphore_array[semaphore_id]);
+        status = tx_semaphore_put(TM_OBJECT(tm_semaphore_array, semaphore_id));
     }
 
     /* Determine if the semaphore put was successful. */
@@ -482,9 +533,12 @@ int tm_memory_pool_create(int pool_id)
     if (pool_id < 0 || pool_id >= TM_THREADX_MAX_MEMORY_POOLS)
         return TM_ERROR;
 
+    if (!TM_OBJECT_ALLOCATE(tm_block_pool_array, pool_id))
+        return TM_ERROR;
+
     /* Create the memory pool. */
     status = tx_block_pool_create(
-        &tm_block_pool_array[pool_id], "Thread-Metric test", 128,
+        TM_OBJECT(tm_block_pool_array, pool_id), "Thread-Metric test", 128,
         &tm_pool_memory_area[pool_id * TM_THREADX_MEMORY_POOL_SIZE],
         TM_THREADX_MEMORY_POOL_SIZE);
 
@@ -508,7 +562,7 @@ int tm_memory_pool_allocate(int pool_id, unsigned char **memory_ptr)
         return TM_ERROR;
 
     /* Allocate a 128-byte block from the specified memory pool. */
-    status = tx_block_allocate(&tm_block_pool_array[pool_id],
+    status = tx_block_allocate(TM_OBJECT(tm_block_pool_array, pool_id),
                                (void **) memory_ptr, TX_NO_WAIT);
 
     /* Determine if the block pool allocate was successful. */
@@ -612,9 +666,10 @@ void tm_cause_interrupt_sync(void)
 
 
 /* Low-level character output for tm_printf().
- * Cortex-M semihosting builds use ports/common/cortex-m/tm_putchar.c instead.
+ * Cortex-M semihosting builds use ports/common/cortex-m/tm_putchar.c instead,
+ * and the C906 has its own in ports/threadx/c906/tm_c906.c.
  */
-#ifndef TM_SEMIHOSTING
+#if !defined(TM_SEMIHOSTING) && !defined(__riscv)
 void tm_putchar(int c)
 {
     putchar(c);

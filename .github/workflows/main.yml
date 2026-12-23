@@ -67,6 +67,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+      - name: Fetch ThreadX
+        run: |
+            git clone -q --depth=1 --branch v6.5.2.202603b_rel \
+                https://github.com/eclipse-threadx/threadx ../threadx
       - name: Install dependencies
         run: .ci/install-deps.sh analysis
       - name: scan-build (POSIX host)
@@ -112,6 +116,10 @@ jobs:
             defconfig: freertos_posix_defconfig
     steps:
       - uses: actions/checkout@v6
+      - name: Fetch ThreadX
+        run: |
+            git clone -q --depth=1 --branch v6.5.2.202603b_rel \
+                https://github.com/eclipse-threadx/threadx ../threadx
       - name: Install dependencies
         run: |
             source .ci/common.sh
@@ -177,6 +185,10 @@ jobs:
             defconfig: freertos_cortex_m_defconfig
     steps:
       - uses: actions/checkout@v6
+      - name: Fetch ThreadX
+        run: |
+            git clone -q --depth=1 --branch v6.5.2.202603b_rel \
+                https://github.com/eclipse-threadx/threadx ../threadx
       - name: Install dependencies
         run: .ci/install-deps.sh cortex-m
       - name: Build (${{ matrix.rtos }} Cortex-M QEMU)
@@ -235,6 +247,10 @@ jobs:
             defconfig: freertos_posix_defconfig
     steps:
       - uses: actions/checkout@v6
+      - name: Fetch ThreadX
+        run: |
+            git clone -q --depth=1 --branch v6.5.2.202603b_rel \
+                https://github.com/eclipse-threadx/threadx ../threadx
       - name: Install dependencies
         run: |
             sudo apt-get update -q=2
@@ -259,6 +275,10 @@ jobs:
       pull-requests: write
     steps:
       - uses: actions/checkout@v6
+      - name: Fetch ThreadX
+        run: |
+            git clone -q --depth=1 --branch v6.5.2.202603b_rel \
+                https://github.com/eclipse-threadx/threadx ../threadx
       - name: Download all test results
         uses: actions/download-artifact@v7
         with:

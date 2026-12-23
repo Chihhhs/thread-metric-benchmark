@@ -21,7 +21,7 @@ _HAS_CONFGEN := $(strip $(filter config defconfig oldconfig,$(MAKECMDGOALS)) \
     $(filter %_defconfig,$(MAKECMDGOALS)))
 _BUILD_GOALS := $(filter-out config defconfig oldconfig savedefconfig \
     clean clean-bins clean-build distclean help $(filter %_defconfig,$(MAKECMDGOALS)),$(MAKECMDGOALS))
-_NEED_CONFIG := $(if $(MAKECMDGOALS),$(_BUILD_GOALS),all)
+_NEED_CONFIG := $(if $(MAKECMDGOALS),$(filter-out check-rtmux-port,$(_BUILD_GOALS)),all)
 
 # When a config generator and build goals appear together, the config
 # recipe handles re-invocation via $(rebuild-if-needed).  Suppress the
@@ -48,6 +48,21 @@ ifneq ($(_NEED_CONFIG),)
       $(error Configuration required)
     endif
   endif
+endif
+
+# The ThreadX tree. It is never cloned: the caller decides the revision.
+THREADX_ROOT ?= ../threadx
+ifneq ($(CONFIG_RTOS_THREADX)$(CONFIG_RTOS_THREADX_MODULE),)
+ifneq ($(_NEED_CONFIG),)
+ifeq ($(_HAS_CONFGEN),)
+  ifeq ($(wildcard $(THREADX_ROOT)/common/inc/tx_api.h),)
+    $(error THREADX_ROOT=$(THREADX_ROOT) is not a ThreadX tree)
+  endif
+endif
+endif
+endif
+ifeq ($(CONFIG_TARGET_C906),y)
+  include $(THREADX_ROOT)/ports/risc-v64/gnu/example_build/milkv-duo256m/sources.mk
 endif
 
 include mk/build.mk
@@ -79,7 +94,7 @@ endif
 
 # Human-readable RTOS + target label for check banner.
 RTOS_NAME  := $(if $(CONFIG_RTOS_THREADX),ThreadX,$(if $(CONFIG_RTOS_FREERTOS),FreeRTOS,unknown))
-TARGET_NAME := $(if $(CONFIG_TARGET_POSIX_HOST),POSIX host,$(if $(CONFIG_TARGET_CORTEX_M_QEMU),Cortex-M QEMU,unknown))
+TARGET_NAME := $(if $(CONFIG_TARGET_POSIX_HOST),POSIX host,$(if $(CONFIG_TARGET_CORTEX_M_QEMU),Cortex-M QEMU,$(if $(CONFIG_TARGET_C906),C906,unknown)))
 
 # Non-interrupt tests (all RTOS ports support these).
 TESTS = \
@@ -98,8 +113,11 @@ CM_SRCS       =
 
 # RTOS: ThreadX
 ifeq ($(CONFIG_RTOS_THREADX),y)
-THREADX_DIR  = threadx
+THREADX_DIR  = $(THREADX_ROOT)
+# On the C906 only TXnc drops the error checks.
+ifneq ($(CONFIG_TARGET_C906)$(filter TXnc,$(CFG)),y)
 TM_CFLAGS   += -DTX_DISABLE_ERROR_CHECKING
+endif
 TM_PORT_SRC  = ports/threadx/tm_port.c
 TM_MAIN_SRC  = ports/threadx/main.c
 RTOS_DIR     = $(THREADX_DIR)
@@ -118,13 +136,15 @@ else ifeq ($(CONFIG_TARGET_CORTEX_M_QEMU),y)
   CM_SRCS   += ports/threadx/cortex-m/tm_isr_dispatch.c \
                ports/threadx/cortex-m/tx_initialize_low_level.S
   TM_CFLAGS += -DTM_SEMIHOSTING
+else ifeq ($(CONFIG_TARGET_C906),y)
+  include ports/threadx/c906/build.mk
 endif
 
 TESTS += interrupt_processing interrupt_preemption_processing
 
-CLONE_STAMP = $(THREADX_DIR)/.cloned
+# Nothing to clone.
+CLONE_STAMP = $(THREADX_DIR)/common/inc/tx_api.h
 RTOS_LIB    = $(BUILD)/libtx.a
-CLONE_URL   = https://github.com/eclipse-threadx/threadx
 
 # RTOS: FreeRTOS
 else ifeq ($(CONFIG_RTOS_FREERTOS),y)
@@ -165,6 +185,22 @@ CLONE_STAMP = $(FREERTOS_DIR)/.cloned
 RTOS_LIB    = $(BUILD)/libfreertos.a
 CLONE_URL   = https://github.com/FreeRTOS/FreeRTOS-Kernel
 
+# RTOS: ThreadX, the tests as modules of its Module Manager
+else ifeq ($(CONFIG_RTOS_THREADX_MODULE),y)
+THREADX_DIR  = $(THREADX_ROOT)
+TM_PORT_SRC  = ports/threadx/tm_port.c
+TM_MAIN_SRC  = ports/threadx/module-c906/tm_module.c
+RTOS_DIR     = $(THREADX_DIR)
+include ports/threadx/module-c906/build.mk
+TESTS += interrupt_processing interrupt_preemption_processing
+CLONE_STAMP = $(THREADX_DIR)/common/inc/tx_api.h
+RTOS_LIB    = $(BUILD)/libtxm.a
+
+# RTOS: RTMux, whose own build compiles the tests into its initramfs.
+else ifeq ($(CONFIG_RTOS_RTMUX),y)
+$(if $(filter-out clean% check-rtmux-port,$(_NEED_CONFIG)),$(error \
+    RTMux builds the tests itself: make -C <rtmux> initramfs TM_ROOT=$(CURDIR)))
+
 endif # RTOS selection
 
 ifeq ($(CONFIG_TARGET_CORTEX_M_QEMU),y)
@@ -174,6 +210,9 @@ ifeq ($(CONFIG_TARGET_CORTEX_M_QEMU),y)
 endif
 
 BINS = $(addprefix $(BUILD)/tm_, $(TESTS))
+
+# Boot the RTMux port's own test in QEMU virt; RTMUX_DIR is an RTMux tree.
+include ports/rtmux/Makefile.inc
 
 # CFLAGS sentinel: rebuild binaries automatically when compile flags change.
 # Make tracks freshness by file timestamps, not flag values; without this a
@@ -197,24 +236,36 @@ else
 all: $(BINS)
 endif
 
+ifneq ($(CLONE_URL),)
 $(CLONE_STAMP):
 	@echo "  CLONE   $(CLONE_URL)"
 	@if [ -d $(RTOS_DIR) ] && [ ! -f $@ ]; then rm -rf $(RTOS_DIR); fi
 	$(Q)git clone $(CLONE_URL) $(RTOS_DIR) --depth=1
 	@touch $@
+endif
 
-$(RTOS_LIB): $(CLONE_STAMP) .config | $(BUILD)
+$(RTOS_LIB): $(CLONE_STAMP) .config $(CFLAGS_STAMP) $(RTOS_DEPS) | $(BUILD)
 	@echo "  AR      $@"
 	$(Q)rm -f $(BUILD)/*.o
 	$(Q)$(CC) $(CFLAGS) $(TM_CFLAGS) $(RTOS_INC) -c $(RTOS_SRCS)
 	$(Q)mv *.o $(BUILD)/
 	$(Q)$(AR) rcs $@ $(BUILD)/*.o
 
-$(BUILD)/tm_%: src/%.c $(TM_COMMON_SRC) $(TM_PORT_SRC) $(TM_MAIN_SRC) $(CM_SRCS) $(RTOS_LIB) $(CFLAGS_STAMP) include/tm_api.h | $(BUILD)
+.SECONDEXPANSION:
+$(BUILD)/tm_%: $$(or $$(TM_SRC_$$*),src/$$*.c) $(TM_COMMON_SRC) $(TM_PORT_SRC) $(TM_MAIN_SRC) $(CM_SRCS) $(RTOS_LIB) $(CFLAGS_STAMP) include/tm_api.h | $(BUILD)
 	@echo "  LD      $@"
 	$(Q)$(CC) $(CFLAGS) $(TM_CFLAGS) $(RTOS_INC) $(TM_INC) \
 	    -o $@ $< $(TM_COMMON_SRC) $(TM_PORT_SRC) $(TM_MAIN_SRC) $(CM_SRCS) \
-	    $(RTOS_LIB) $(LDFLAGS)
+	    $(TM_TEST_FLAGS) $(RTOS_LIB) $(LDFLAGS)
+
+ifneq ($(IMAGES),)
+all: $(IMAGES)
+define image-rule
+$(1): $(2)
+	$$(Q)$$(CROSS_COMPILE)objcopy -O binary $$< $$@
+endef
+$(foreach t,$(TESTS),$(eval $(call image-rule,$(BUILD)/$(patsubst tm-%,tm_%,$(TM_MODE_$(t))).bin,$(BUILD)/tm_$(t))))
+endif
 
 # Shorthand: "make tm_basic_processing" builds build/tm_basic_processing
 tm_%: $(BUILD)/tm_% ;
@@ -359,7 +410,7 @@ clean: clean-bins clean-build
 
 distclean: clean
 	rm -f .config .config.old
-	@for d in threadx freertos-kernel rt-thread $(KCONFIG_DIR); do \
+	@for d in freertos-kernel rt-thread $(KCONFIG_DIR); do \
 	    [ -d "$$d" ] || continue; \
 	    rm -rf "$$d" 2>/dev/null || { \
 	        echo "  CLEAN   $$d/ (needs privilege escalation)"; \
@@ -427,6 +478,9 @@ help:
 	@echo "  make savedefconfig                - Save current config as new default"
 	@echo ""
 	@echo "Named defconfigs:"
+	@echo "  threadx_c906_defconfig            - ThreadX + C906 (CFG=TX|TX100|TXnc, BOARD=milkv|virt)"
+	@echo "  threadx_module_c906_defconfig     - ThreadX module + C906"
+	@echo "  rtmux_c906_defconfig              - RTMux + C906"
 	@echo "  threadx_posix_defconfig           - ThreadX + POSIX host"
 	@echo "  threadx_cortex_m_defconfig        - ThreadX + Cortex-M3 QEMU"
 	@echo "  freertos_posix_defconfig          - FreeRTOS + POSIX host"

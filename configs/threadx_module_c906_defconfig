@@ -1,0 +1,11 @@
+# ThreadX module in U-mode on the C906 of the Milk-V Duo 256M
+# Ten 30 s intervals per boot.
+
+CONFIG_RTOS_THREADX_MODULE=y
+CONFIG_TARGET_C906=y
+CONFIG_TEST_DURATION=30
+CONFIG_TEST_CYCLES=10
+# CONFIG_OPTIMIZE_SIZE is not set
+# CONFIG_DEBUG_SYMBOLS is not set
+
+CONFIG_CONFIGURED=y

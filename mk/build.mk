@@ -6,7 +6,12 @@
 
 MAKEFLAGS += --no-builtin-rules --no-builtin-variables
 
-BUILD := build
+# One directory per target and configuration, so none reuses another's objects.
+TARGET := $(if $(CONFIG_TARGET_C906),c906$(if $(filter virt,$(BOARD)),-virt),$(if \
+    $(CONFIG_TARGET_CORTEX_M_QEMU),cortex-m,posix))
+CFG ?= $(if $(CONFIG_RTOS_THREADX_MODULE),TXM,$(if $(CONFIG_RTOS_RTMUX),R0,$(if \
+    $(CONFIG_RTOS_FREERTOS),freertos,$(if $(CONFIG_TARGET_C906),TX,threadx))))
+BUILD := build/$(TARGET)/$(CFG)
 
 # Verbosity: V=1 shows full commands
 ifeq ($(V),1)
@@ -54,6 +59,13 @@ ifeq ($(CONFIG_TARGET_CORTEX_M_QEMU),y)
     else
       QEMU := qemu-system-arm
     endif
+  endif
+endif
+
+ifeq ($(CONFIG_TARGET_C906),y)
+  ifeq ($(CROSS_COMPILE),)
+    CROSS_COMPILE := $(or $(firstword $(foreach p,riscv64-elf- riscv64-unknown-elf- riscv-none-elf-, \
+        $(if $(shell command -v $(p)gcc 2>/dev/null),$(p)))),riscv64-elf-)
   endif
 endif
 
@@ -105,6 +117,11 @@ ifeq ($(CONFIG_TARGET_CORTEX_M_QEMU),y)
 
   QEMU_SEMIHOSTING_TARGET ?= native
   QEMU_FLAGS = -semihosting-config enable=on,target=$(QEMU_SEMIHOSTING_TARGET)
+endif
+
+ifeq ($(CONFIG_TARGET_C906),y)
+  CFLAGS_BASE += $(TX_CFLAGS)
+  LDFLAGS     += $(TX_LDFLAGS)
 endif
 
 ifeq ($(CONFIG_TARGET_POSIX_HOST),y)

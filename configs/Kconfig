@@ -18,6 +18,18 @@ config RTOS_FREERTOS
       Cloned from https://github.com/FreeRTOS/FreeRTOS-Kernel.
       Full interrupt test support on all targets.
 
+config RTOS_THREADX_MODULE
+    bool "ThreadX module (Sv39 Module Manager)"
+    depends on TARGET_C906
+    help
+      The tests run in one U-mode ThreadX module behind the MMU.
+
+config RTOS_RTMUX
+    bool "RTMux"
+    depends on TARGET_C906
+    help
+      The tests run as RTMux processes. Needs RTMUX_DIR.
+
 endchoice
 
 choice
@@ -37,6 +49,14 @@ config TARGET_CORTEX_M_QEMU
       Cross-compile for ARM Cortex-M3 and run under QEMU.
       Requires arm-none-eabi-gcc and qemu-system-arm.
       Validates real exception entry, NVIC, PendSV, SysTick.
+
+config TARGET_C906
+    bool "T-Head C906 (Milk-V Duo 256M)"
+    help
+      Cross-compile for the SG2002's application core, S-mode under
+      OpenSBI. Requires riscv64-elf-gcc or another bare-metal RV64 GCC.
+      BOARD=virt builds the same tests for QEMU virt, which checks
+      correctness only.
 
 endchoice
 
