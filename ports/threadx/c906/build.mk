@@ -17,7 +17,7 @@ CM_SRCS   += ports/threadx/c906/tm_c906.c
 TX_BUILD_ID ?= $(shell git -C $(THREADX_ROOT) describe --always --dirty \
     --abbrev=12 --exclude='*')-$(shell git describe --always --dirty \
     --abbrev=12 --exclude='*')
-TM_CFLAGS += -DTX_TIMER_TICKS_PER_SECOND=$(if $(filter TX100,$(CFG)),100,1000) \
+TM_CFLAGS += -DTM_EVENT24 -DTX_TIMER_TICKS_PER_SECOND=$(if $(filter TX100,$(CFG)),100,1000) \
              -DTX_CONFIG_NAME=\"$(CFG)\" -DTX_BUILD_ID=\"$(TX_BUILD_ID)\"
 ifeq ($(BOARD),virt)
   TM_CFLAGS += -DTX_BOARD_VIRT

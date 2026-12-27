@@ -192,6 +192,51 @@ void tm_thread_relinquish(void)
     sched_yield();
 }
 
+/* --event24: report event 0x24 of the C906, the cycles in which an interrupt
+ * was pending and masked. Needs rtmux.hpm=1, or reading the counter traps.
+ */
+int tm_event24;
+
+static unsigned long masked_cycles(void)
+{
+    unsigned long v = 0;
+
+    if (tm_event24)
+        __asm__ volatile("csrr %0, hpmcounter5" : "=r"(v));
+    return v;
+}
+
+/* --outer-acq: report how often an interval took a kernel lock with none held.
+ * Needs RTMux built with CONFIG_INSTRUMENTATION. The count includes the reads
+ * themselves, which do not grow with the interval.
+ */
+int tm_outer_acq;
+
+static unsigned long outer_acquisitions(void)
+{
+    static char buf[32768];
+    size_t used = 0;
+    ssize_t n;
+    char *p;
+    int fd;
+
+    if (!tm_outer_acq)
+        return 0;
+    fd = open("/sys/kstats", O_RDONLY);
+    while (fd != -1 && used < sizeof(buf) - 1 &&
+           (n = read(fd, buf + used, sizeof(buf) - 1 - used)) > 0)
+        used += (size_t) n;
+    if (fd != -1)
+        close(fd);
+    buf[used] = 0;
+    p = strstr(buf, "lock.outer_acq=");
+    if (!p) {
+        tm_printf("ERROR: no lock.outer_acq in /sys/kstats\n");
+        exit(1);
+    }
+    return strtoul(p + 15, NULL, 10);
+}
+
 static unsigned long rdtime(void)
 {
     unsigned long t;
@@ -203,11 +248,17 @@ static unsigned long rdtime(void)
 void tm_thread_sleep(int seconds)
 {
     struct timespec left = {.tv_sec = seconds};
-    unsigned long start = rdtime(), end;
+    unsigned long acquired = outer_acquisitions();
+    unsigned long masked = masked_cycles(), start = rdtime(), end;
 
     while (nanosleep(&left, &left) == -1 && errno == EINTR)
         ;
     end = rdtime();
+    masked = masked_cycles() - masked;
+    if (tm_outer_acq)
+        tm_printf("OUTERACQ total=%lu\n", outer_acquisitions() - acquired);
+    if (tm_event24)
+        tm_printf("EVENT24 metric=M1 total=%lu\n", masked);
     /* Record the length of each interval in `time` ticks. */
     tm_printf("interval: time_ticks=%lu\n", end - start);
 }

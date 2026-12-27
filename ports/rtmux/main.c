@@ -2,6 +2,8 @@
  * Start of a Thread-Metric test on RTMux.
  *
  *   --duration=<s> --cycles=<n>           instead of the compiled-in values
+ *   --event24                             print event 0x24 per interval
+ *   --outer-acq                           print kernel lock acquisitions per interval
  *   --in= --out= --base= --irq=           the GPIO loopback, from wiring.tsv
  *
  * Exit status: 0 done, 1 failed, 2 done but a test reported an error.
@@ -18,6 +20,8 @@
 #include "tm_irq.h"
 
 void tm_main(void);
+
+extern int tm_event24, tm_outer_acq; /* tm_port.c */
 
 static int errors;
 
@@ -63,6 +67,10 @@ int main(int argc, char **argv)
             setenv("TM_TEST_DURATION", argv[i] + 11, 1);
         else if (!strncmp(argv[i], "--cycles=", 9))
             setenv("TM_TEST_CYCLES", argv[i] + 9, 1);
+        else if (!strcmp(argv[i], "--event24"))
+            tm_event24 = 1;
+        else if (!strcmp(argv[i], "--outer-acq"))
+            tm_outer_acq = 1;
         else if (strncmp(argv[i], "--in=", 5) && strncmp(argv[i], "--out=", 6) &&
                  strncmp(argv[i], "--base=", 7) && strncmp(argv[i], "--irq=", 6)) {
             tm_printf("%s: unknown argument %s\n", argv[0], argv[i]);

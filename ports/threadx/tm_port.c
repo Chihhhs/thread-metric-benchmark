@@ -358,6 +358,14 @@ void tm_thread_sleep(int seconds)
 {
 #ifdef __riscv
     unsigned long start, end;
+#ifdef TM_EVENT24
+    extern int board_arg(const char *name);
+    int event24 = board_arg("--event24");
+    unsigned long masked = 0, masked_end = 0;
+
+    if (event24)
+        __asm__ volatile("csrr %0, hpmcounter5" : "=r"(masked));
+#endif
 
     /* Record the length of each interval in `time` ticks. */
     __asm__ volatile("rdtime %0" : "=r"(start));
@@ -366,6 +374,15 @@ void tm_thread_sleep(int seconds)
     tx_thread_sleep(((UINT) seconds) * TM_THREADX_TICKS_PER_SECOND);
 #ifdef __riscv
     __asm__ volatile("rdtime %0" : "=r"(end));
+#ifdef TM_EVENT24
+    /* Cycles in which an interrupt was pending and masked, event 0x24
+     * of the C906; the counter is set up by the board's firmware.
+     */
+    if (event24) {
+        __asm__ volatile("csrr %0, hpmcounter5" : "=r"(masked_end));
+        tm_printf("EVENT24 metric=M1 total=%lu\n", masked_end - masked);
+    }
+#endif
     tm_printf("interval: time_ticks=%lu\n", end - start);
 #endif
 }
