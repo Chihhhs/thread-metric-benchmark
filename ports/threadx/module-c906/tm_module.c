@@ -118,5 +118,8 @@ VOID txm_module_start(ULONG input)
                           handler_stack, sizeof(handler_stack), 0, 0,
                           TX_NO_TIME_SLICE, TX_AUTO_START)))
         tm_check_fail("FATAL: the interrupt handler thread failed\n");
+    /* The resident set the pins up. Only this test has the device page. */
+    if (tm_interrupt_preemption_handler)
+        irq_source_prepare();
     tm_main();
 }

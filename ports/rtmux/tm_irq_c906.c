@@ -19,10 +19,17 @@
 #define GPIO_INTMASK 0x34
 #define GPIO_INTTYPE 0x38
 #define GPIO_POLARITY 0x3c
+#define GPIO_DEBOUNCE 0x48
 #define GPIO_EOI 0x4c
 
 static volatile unsigned char *dev;
 static uint32_t out, in;
+
+/* The data register with the output high, so that raising and lowering the line
+ * are one store each, as in gpio.c. Nothing else may change an output of the
+ * bank meanwhile.
+ */
+static uint32_t dr_high;
 
 #define REG(off) (*(volatile uint32_t *) (dev + (off)))
 
@@ -59,17 +66,20 @@ static int gpio_open(int argc, char **argv)
     REG(GPIO_INTMASK) |= in;
     REG(GPIO_DR) &= ~out;
     REG(GPIO_DDR) = (REG(GPIO_DDR) | out) & ~in;
+    REG(GPIO_DEBOUNCE) &= ~in;
     REG(GPIO_INTTYPE) |= in;  /* edge */
     REG(GPIO_POLARITY) |= in; /* rising */
     REG(GPIO_INTEN) |= in;
     REG(GPIO_EOI) = in;
+    dr_high = REG(GPIO_DR) | out;
     REG(GPIO_INTMASK) &= ~in;
+    __asm__ volatile("fence iorw, iorw" ::: "memory");
     return vector;
 }
 
 static void gpio_fire(void)
 {
-    REG(GPIO_DR) |= out;
+    REG(GPIO_DR) = dr_high;
     __asm__ volatile("fence iorw, iorw" ::: "memory");
 }
 
@@ -77,7 +87,7 @@ static void gpio_clear(void)
 {
     REG(GPIO_EOI) = in;
     /* The falling edge does not interrupt; it arms the next rising one. */
-    REG(GPIO_DR) &= ~out;
+    REG(GPIO_DR) = dr_high & ~out;
     __asm__ volatile("fence iorw, iorw" ::: "memory");
 }
 
