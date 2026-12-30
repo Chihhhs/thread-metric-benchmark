@@ -170,7 +170,8 @@ void tm_threadx_benchmark_sync_complete(void)
 
 #ifdef TXM_MODULE
 /* The module manager only takes objects from its own pool, which the module
- * cannot reach: keep pointers.
+ * cannot reach: keep pointers. An ID that is in use is refused, as creating an
+ * object twice is elsewhere; a new pointer would lose the first object.
  */
 static TX_THREAD *tm_thread_array[TM_THREADX_MAX_THREADS];
 static TX_QUEUE *tm_queue_array[TM_THREADX_MAX_QUEUES];
@@ -178,7 +179,8 @@ static TX_SEMAPHORE *tm_semaphore_array[TM_THREADX_MAX_SEMAPHORES];
 static TX_BLOCK_POOL *tm_block_pool_array[TM_THREADX_MAX_MEMORY_POOLS];
 #define TM_OBJECT(array, id) (array[id])
 #define TM_OBJECT_ALLOCATE(array, id)                      \
-    (txm_module_object_allocate((VOID **) &(array)[id], \
+    (!(array)[id] &&                                   \
+     txm_module_object_allocate((VOID **) &(array)[id], \
                                 sizeof(*(array)[id])) == TX_SUCCESS)
 #else
 TX_THREAD tm_thread_array[TM_THREADX_MAX_THREADS];
@@ -267,11 +269,11 @@ int tm_thread_create(int thread_id, int priority, void (*entry_function)(void))
         priority > 31)
         return TM_ERROR;
 
-    /* Remember the actual thread entry. */
-    tm_thread_entry_functions[thread_id] = (void *) entry_function;
-
     if (!TM_OBJECT_ALLOCATE(tm_thread_array, thread_id))
         return TM_ERROR;
+
+    /* Remember the actual thread entry. */
+    tm_thread_entry_functions[thread_id] = (void *) entry_function;
 
     /* Create the thread under ThreadX. */
     status = tx_thread_create(

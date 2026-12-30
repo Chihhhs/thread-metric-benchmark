@@ -202,8 +202,8 @@ make -C ../rtmux initramfs TM_ROOT=$PWD
 make -C ../rtmux check-thread-metric TM_ROOT=$PWD    # all eight in QEMU
 make check-rtmux-port RTMUX_DIR=../rtmux             # the porting layer itself
 ```
-`tm-port-test` and `tm-capacity` also run on ThreadX. Both systems must print the
-same `STATUS` lines, or they are not running the same tests.
+`tm-port-test` and `tm-capacity` also run on ThreadX, plain and as modules. All
+three must print the same `STATUS` lines, or they are not running the same tests.
 
 ### Build options
 

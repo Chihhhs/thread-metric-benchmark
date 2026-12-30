@@ -35,4 +35,10 @@ TM_MODE_interrupt_preemption_processing := tm-interrupt-preemption
 TM_MODE_message_processing              := tm-message
 TM_MODE_synchronization_processing      := tm-synchronization
 TM_MODE_memory_allocation               := tm-memory
+# The two programs that compare this port with the others.
+TESTS += port_test capacity
+TM_SRC_port_test := ports/common/tm_port_test.c
+TM_SRC_capacity  := ports/common/c906/tm-capacity.c
+TM_MODE_port_test                       := tm-port-test
+TM_MODE_capacity                        := tm-capacity
 IMAGES = $(foreach t,$(TESTS),$(BUILD)/$(patsubst tm-%,tm_%,$(TM_MODE_$(t))).bin)
