@@ -1,6 +1,7 @@
 /*
  * The operations of a traced Thread-Metric test: which are sampled, how an id
- * goes from one context to the next, and the log at the end.
+ * goes from one context to the next, and the log at the end. The metric
+ * fixtures of the ThreadX tree use it, too.
  *
  * An operation is one round of the test, from just before its first action to
  * the increment of the counter that ends it. Whoever hands control on leaves
@@ -23,8 +24,12 @@
 #endif
 #define DEFAULT_OPERATIONS 1024
 #define MOST_SAMPLE_EVERY 1024
-/* Rounds that are never sampled: the first ones start the threads. */
-#define WARMUP 64
+/* Rounds that are never sampled: the first ones start the threads. A metric
+ * fixture sets it to its own warm-up, so that each traced round has a sample.
+ */
+#ifndef TM_OPERATION_WARMUP
+#define TM_OPERATION_WARMUP 64
+#endif
 
 #define BLOCK 4096
 #define LINE 57
@@ -41,6 +46,9 @@ static unsigned long next_id; /* the round to sample next */
 static unsigned long sampled;
 static volatile unsigned long begun, ended;
 static uint64_t start_cycle, start_time;
+static uint64_t ended_id; /* of the round that ended last, 0: not sampled */
+static uint64_t collected, lost;
+static int released;
 
 static volatile uint64_t held[TM_OPERATION_CONTEXTS];
 static volatile uint64_t mail[TM_OPERATION_CONTEXTS];
@@ -81,24 +89,33 @@ static void start(void)
     operations = tm_trace_option("--trace-ops", DEFAULT_OPERATIONS);
     if (!sample_every || sample_every > MOST_SAMPLE_EVERY || !operations)
         tm_check_fail("CASE trace-arguments FAIL\n");
-    next_id = (WARMUP / sample_every + 1) * sample_every;
+    next_id = (TM_OPERATION_WARMUP / sample_every + 1) * sample_every;
     tm_trace_start(&gate);
     start_time = rdtime();
     start_cycle = tm_trace_clock();
     state = SAMPLING;
 }
 
+/* Count a round, and give its id to the context if it is a sampled one. */
+static int next_round(unsigned context)
+{
+    if (state == IDLE)
+        start();
+    begun++;
+    held[context] = 0;
+    if (state != SAMPLING || begun != next_id)
+        return 0;
+    next_id += sample_every;
+    held[context] = begun;
+    return 1;
+}
+
 void tm_operation_begin(unsigned context)
 {
     struct tm_trace_record *r;
 
-    if (state == IDLE)
-        start();
-    begun++;
-    if (state != SAMPLING || begun != next_id)
+    if (!next_round(context))
         return;
-    next_id += sample_every;
-    held[context] = begun;
     r = reserve();
     if (r)
         fill(r, TM_TRACE_BEGIN, context, begun);
@@ -110,6 +127,12 @@ void tm_operation_begin(unsigned context)
     BARRIER();
     if (r)
         r->stamp = tm_trace_clock();
+}
+
+void tm_operation_arm(unsigned context)
+{
+    if (next_round(context))
+        gate = 1;
 }
 
 void tm_operation_pass(unsigned from, unsigned to)
@@ -133,15 +156,13 @@ void tm_operation_take(unsigned context)
     }
 }
 
-void tm_operation_end(unsigned context)
+static void finish_round(unsigned context, uint64_t id, uint64_t now)
 {
-    uint64_t now = tm_trace_clock(), id = held[context];
     struct tm_trace_record *r;
 
-    BARRIER();
-    gate = 0;
     ended++;
     held[context] = 0;
+    ended_id = id;
     if (!id)
         return;
     r = reserve();
@@ -151,6 +172,101 @@ void tm_operation_end(unsigned context)
     }
     if (++sampled == operations)
         state = DONE;
+}
+
+void tm_operation_end(unsigned context)
+{
+    uint64_t now = tm_trace_clock();
+
+    BARRIER();
+    gate = 0;
+    finish_round(context, held[context], now);
+}
+
+void tm_operation_arrive(unsigned context)
+{
+    uint64_t now = tm_trace_clock(), id;
+
+    BARRIER();
+    gate = 0;
+    id = mail[context];
+    mail[context] = 0;
+    finish_round(context, id, now);
+}
+
+void tm_operation_began(unsigned context, uint64_t stamp)
+{
+    struct tm_trace_record *r;
+
+    if (!ended_id)
+        return;
+    r = reserve();
+    if (r) {
+        r->stamp = stamp;
+        fill(r, TM_TRACE_BEGIN, context, ended_id);
+    }
+}
+
+/* One moment on both counters. An interrupt may come between the two reads, so
+ * take the closest pair of a few.
+ */
+static void same_moment(uint64_t *cycle, uint64_t *time)
+{
+    uint64_t best = ~(uint64_t) 0;
+    int i;
+
+    *cycle = *time = 0;
+    for (i = 0; i < 8; i++) {
+        uint64_t c = tm_trace_clock(), t = rdtime(), width;
+
+        width = tm_trace_clock() - c;
+        if (width < best) {
+            best = width;
+            *cycle = c;
+            *time = t;
+        }
+    }
+}
+
+void tm_operation_release(unsigned context, uint64_t deadline)
+{
+    uint64_t cycle, time;
+    struct tm_trace_record *r;
+
+    if (!ended_id)
+        return;
+    released = 1;
+    same_moment(&cycle, &time);
+    r = reserve();
+    if (r) {
+        r->stamp = cycle;
+        fill(r, TM_TRACE_RELEASE, context, ended_id);
+        r->thread = (uint32_t) (time - deadline);
+    }
+}
+
+/* All that came since the last call belongs to the round that ended. A wrong or
+ * a repeated id is for the reader to find.
+ */
+void tm_operation_collect(const struct tm_operation_box *box, unsigned context)
+{
+    uint64_t posted = box->posted, i = collected;
+    struct tm_trace_record *r;
+
+    collected = posted;
+    if (!ended_id)
+        return;
+    if (posted - i > TM_OPERATION_BOX) {
+        lost += posted - i - TM_OPERATION_BOX;
+        i = posted - TM_OPERATION_BOX;
+    }
+    for (; i < posted; i++) {
+        r = reserve();
+        if (r) {
+            r->stamp = box->join[i % TM_OPERATION_BOX].stamp;
+            fill(r, TM_TRACE_JOIN, context, box->join[i % TM_OPERATION_BOX].id);
+        }
+    }
 }
 
 /* The log. */
@@ -245,6 +361,21 @@ static int print_stream(const char *name,
     return info->dropped || info->unbalanced;
 }
 
+/* What turns the time ticks of a release into cycles. The counters are compared
+ * while the hart is busy: cycle may stand still when it waits for an interrupt.
+ */
+static void print_rate(void)
+{
+    uint64_t c0, t0, c1, t1;
+
+    same_moment(&c0, &t0);
+    do
+        same_moment(&c1, &t1);
+    while (t1 - t0 < 250000); /* 10 ms on the board */
+    tm_printf("TRACE rate cycles=%lu time_ticks=%lu\n",
+              (unsigned long) (c1 - c0), (unsigned long) (t1 - t0));
+}
+
 int tm_operation_finish(void)
 {
     struct tm_trace_info kernel, mine = {0, TM_OPERATION_RECORDS, 0, 0};
@@ -259,14 +390,16 @@ int tm_operation_finish(void)
     cycle = tm_trace_clock();
     tm_trace_stop(&kernel);
     mine.records = used < TM_OPERATION_RECORDS ? used : TM_OPERATION_RECORDS;
-    mine.dropped = used - mine.records;
+    mine.dropped = used - mine.records + lost;
 
     tm_printf(
         "TRACE begin format=%d sample_every=%lu warmup=%d operations=%lu "
         "sampled=%lu rounds=%lu cycles=%lu time_ticks=%lu\n",
-        TM_TRACE_FORMAT, sample_every, WARMUP, operations, sampled, ended,
-        (unsigned long) (cycle - start_cycle),
+        TM_TRACE_FORMAT, sample_every, TM_OPERATION_WARMUP, operations, sampled,
+        ended, (unsigned long) (cycle - start_cycle),
         (unsigned long) (time - start_time));
+    if (released)
+        print_rate();
     tm_trace_describe();
     bad = print_stream("operation", &mine, read_operations);
     bad |= print_stream("kernel", &kernel, tm_trace_read);

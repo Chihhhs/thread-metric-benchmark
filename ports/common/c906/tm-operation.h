@@ -19,6 +19,10 @@ enum tm_trace_type {
     TM_TRACE_BEGIN = 1, /* value: id, detail: context */
     TM_TRACE_JOIN = 2,
     TM_TRACE_END = 3,
+    /* The begin of a round that a timer starts, filed after its end. stamp:
+     * cycle, value: id, thread: the time ticks from the deadline to that cycle.
+     */
+    TM_TRACE_RELEASE = 4,
     /* The kernel stream. value: the open frames before the event, except that
      * SWITCH_IN has those of the incoming thread.
      */
@@ -45,8 +49,8 @@ enum tm_trace_class {
 struct tm_trace_record {
     uint64_t stamp; /* cycle */
     uint64_t value;
-    uint32_t
-        thread; /* the running thread, 0 for none; 0 in the operation stream */
+    uint32_t thread; /* the running thread, 0 for none; 0 in the operation
+                        stream, except for a RELEASE */
     uint8_t type;
     uint8_t class;
     uint16_t detail;
@@ -94,6 +98,45 @@ void tm_operation_pass(unsigned from, unsigned to);
 void tm_operation_take(unsigned context);
 void tm_operation_end(unsigned context);
 
+/* The metric fixtures of ThreadX and RTMux need more than the tests do.
+ *
+ * arrive: the end, in a context that the round was handed to.
+ *
+ * A round may also begin with an event of the hardware, where no mark can
+ * stand. arm() is the begin without a record: it opens the gate for the round
+ * that comes next, which context will hold. The begin of a round is filed right
+ * after its end, where it costs the round nothing:
+ *   began():   an interrupt, whose handler has the stamp of the trap entry.
+ *   release(): a timer deadline in time ticks.
+ */
+void tm_operation_arrive(unsigned context);
+void tm_operation_arm(unsigned context);
+void tm_operation_began(unsigned context, uint64_t stamp);
+void tm_operation_release(unsigned context, uint64_t deadline);
+
+/* A context in another address space, which learns the id from the message that
+ * it gets. It posts its join into a box that both can write, and whoever ended
+ * the round collects it. The box has to be 0 at the start.
+ */
+#define TM_OPERATION_BOX 8
+struct tm_operation_box {
+    volatile uint64_t posted;
+    volatile struct {
+        uint64_t stamp, id;
+    } join[TM_OPERATION_BOX];
+};
+
+static inline void tm_operation_post(struct tm_operation_box *box, uint64_t id)
+{
+    uint64_t now = tm_trace_clock(), i = box->posted;
+
+    box->join[i % TM_OPERATION_BOX].stamp = now;
+    box->join[i % TM_OPERATION_BOX].id = id;
+    box->posted = i + 1;
+}
+
+void tm_operation_collect(const struct tm_operation_box *box, unsigned context);
+
 /* Print the trace, once the test is over. 0 if it is whole, or the program has
  * no operations; otherwise a CASE line has said what is wrong.
  */
@@ -103,5 +146,12 @@ int tm_operation_finish(void);
 #define TM_OPERATION_PASS(from, to) tm_operation_pass(from, to)
 #define TM_OPERATION_TAKE(context) tm_operation_take(context)
 #define TM_OPERATION_END(context) tm_operation_end(context)
+#define TM_OPERATION_ARRIVE(context) tm_operation_arrive(context)
+#define TM_OPERATION_ARM(context) tm_operation_arm(context)
+#define TM_OPERATION_BEGAN(context, stamp) tm_operation_began(context, stamp)
+#define TM_OPERATION_RELEASE(context, deadline) \
+    tm_operation_release(context, deadline)
+#define TM_OPERATION_POST(context, box, id) tm_operation_post(box, id)
+#define TM_OPERATION_COLLECT(context, box) tm_operation_collect(box, context)
 
 #endif

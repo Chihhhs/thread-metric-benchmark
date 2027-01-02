@@ -30,7 +30,7 @@ ifeq ($(TRACE),1)
   TM_CFLAGS += -DTM_TRACE $(TX_TRACE_CFLAGS)
   RTOS_INC  += $(TM_INC) -Iports/common/c906
   RTOS_DEPS += $(TX_TRACE_HDRS) ports/common/c906/tm-operation.h
-  CM_SRCS   += ports/common/c906/tm-operation.c
+  CM_SRCS   += ports/common/c906/tm-operation.c ports/threadx/module-c906/tm-trace-request.c
 endif
 
 # All tests share window 0: the resident runs one after the other.
