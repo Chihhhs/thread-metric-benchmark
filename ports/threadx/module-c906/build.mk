@@ -3,10 +3,9 @@
 # resident that loads them comes from the ThreadX tree, see its
 # ports_module/risc-v64/gnu/example_build/milkv-duo256m.
 #   WIRING_H, UNWIRED=1   as for CFG=TX
+#   TRACE=1               the same, for a resident that is built with it, too:
+#                         only that one lets a module read cycle
 BOARD ?= milkv
-ifeq ($(TRACE),1)
-  $(error the modules have no trace points yet, so TRACE=1 cannot build them)
-endif
 ifneq ($(CFG),TXM)
   $(error CFG=$(CFG) is not TXM)
 endif
@@ -24,6 +23,14 @@ ifeq ($(UNWIRED),1)
   TM_CFLAGS += -DTX_UNWIRED
 else ifneq ($(WIRING_H),)
   RTOS_INC  += -I$(dir $(WIRING_H))
+endif
+
+ifeq ($(TRACE),1)
+  # The trace adds to TX_THREAD, whose size the resident checks.
+  TM_CFLAGS += -DTM_TRACE $(TX_TRACE_CFLAGS)
+  RTOS_INC  += $(TM_INC) -Iports/common/c906
+  RTOS_DEPS += $(TX_TRACE_HDRS) ports/common/c906/tm-operation.h
+  CM_SRCS   += ports/common/c906/tm-operation.c
 endif
 
 # All tests share window 0: the resident runs one after the other.
