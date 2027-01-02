@@ -352,6 +352,49 @@ void tm_thread_relinquish(void)
 }
 
 
+#ifdef TM_EVENT24
+/* Event 0x24 of the C906, when --event24 asks for it. Both calls are outside
+ * the interval that tm_thread_sleep() times.
+ */
+#ifdef TXM_MODULE
+#include "requests.h"
+
+/* A module may not read the counter, so the resident does. */
+static inline int event24_wanted(void)
+{
+    unsigned long v;
+
+    return txm_module_application_request(REQUEST_EVENT24, (ALIGN_TYPE) &v, 0,
+                                          0) != TX_NOT_AVAILABLE;
+}
+
+static inline unsigned long event24_read(void)
+{
+    unsigned long v = 0;
+
+    if (txm_module_application_request(REQUEST_EVENT24, (ALIGN_TYPE) &v, 0, 0))
+        tm_check_fail("FATAL: event 0x24 was refused\n");
+    return v;
+}
+#else
+static inline int event24_wanted(void)
+{
+    extern int board_arg(const char *name);
+
+    return board_arg("--event24");
+}
+
+static inline unsigned long event24_read(void)
+{
+    unsigned long v;
+
+    __asm__ volatile("csrr %0, hpmcounter5" : "=r"(v));
+    return v;
+}
+#endif
+#endif
+
+
 /* This function suspends the specified thread for the specified number
  * of seconds.  If successful, the function should return TM_SUCCESS.
  * Otherwise, TM_ERROR should be returned.
@@ -361,12 +404,11 @@ void tm_thread_sleep(int seconds)
 #ifdef __riscv
     unsigned long start, end;
 #ifdef TM_EVENT24
-    extern int board_arg(const char *name);
-    int event24 = board_arg("--event24");
+    int event24 = event24_wanted();
     unsigned long masked = 0, masked_end = 0;
 
     if (event24)
-        __asm__ volatile("csrr %0, hpmcounter5" : "=r"(masked));
+        masked = event24_read();
 #endif
 
     /* Record the length of each interval in `time` ticks. */
@@ -381,7 +423,7 @@ void tm_thread_sleep(int seconds)
      * of the C906; the counter is set up by the board's firmware.
      */
     if (event24) {
-        __asm__ volatile("csrr %0, hpmcounter5" : "=r"(masked_end));
+        masked_end = event24_read();
         tm_printf("EVENT24 metric=M1 total=%lu\n", masked_end - masked);
     }
 #endif
