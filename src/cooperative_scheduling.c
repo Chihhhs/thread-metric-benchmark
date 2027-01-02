@@ -77,11 +77,17 @@ void tm_cooperative_scheduling_initialize(void)
 void tm_cooperative_thread_0_entry(void)
 {
     while (1) {
+        TM_OPERATION_BEGIN(0);
+        TM_OPERATION_PASS(0, 1);
+
         /* Relinquish to all other threads at same priority. */
         tm_thread_relinquish();
 
+        TM_OPERATION_TAKE(0);
+
         /* Increment this thread's counter. */
         tm_cooperative_thread_0_counter++;
+        TM_OPERATION_END(0);
     }
 }
 
@@ -89,8 +95,12 @@ void tm_cooperative_thread_0_entry(void)
 void tm_cooperative_thread_1_entry(void)
 {
     while (1) {
+        TM_OPERATION_PASS(1, 2);
+
         /* Relinquish to all other threads at same priority. */
         tm_thread_relinquish();
+
+        TM_OPERATION_TAKE(1);
 
         /* Increment this thread's counter. */
         tm_cooperative_thread_1_counter++;
@@ -101,8 +111,12 @@ void tm_cooperative_thread_1_entry(void)
 void tm_cooperative_thread_2_entry(void)
 {
     while (1) {
+        TM_OPERATION_PASS(2, 3);
+
         /* Relinquish to all other threads at same priority. */
         tm_thread_relinquish();
+
+        TM_OPERATION_TAKE(2);
 
         /* Increment this thread's counter. */
         tm_cooperative_thread_2_counter++;
@@ -114,8 +128,12 @@ void tm_cooperative_thread_2_entry(void)
 void tm_cooperative_thread_3_entry(void)
 {
     while (1) {
+        TM_OPERATION_PASS(3, 4);
+
         /* Relinquish to all other threads at same priority. */
         tm_thread_relinquish();
+
+        TM_OPERATION_TAKE(3);
 
         /* Increment this thread's counter. */
         tm_cooperative_thread_3_counter++;
@@ -127,8 +145,12 @@ void tm_cooperative_thread_3_entry(void)
 void tm_cooperative_thread_4_entry(void)
 {
     while (1) {
+        TM_OPERATION_PASS(4, 0);
+
         /* Relinquish to all other threads at same priority. */
         tm_thread_relinquish();
+
+        TM_OPERATION_TAKE(4);
 
         /* Increment this thread's counter. */
         tm_cooperative_thread_4_counter++;

@@ -7,11 +7,12 @@
 MAKEFLAGS += --no-builtin-rules --no-builtin-variables
 
 # One directory per target and configuration, so none reuses another's objects.
+# The traced build of the C906 (TRACE=1) has its own, too.
 TARGET := $(if $(CONFIG_TARGET_C906),c906$(if $(filter virt,$(BOARD)),-virt),$(if \
     $(CONFIG_TARGET_CORTEX_M_QEMU),cortex-m,posix))
 CFG ?= $(if $(CONFIG_RTOS_THREADX_MODULE),TXM,$(if $(CONFIG_RTOS_RTMUX),R0,$(if \
     $(CONFIG_RTOS_FREERTOS),freertos,$(if $(CONFIG_TARGET_C906),TX,threadx))))
-BUILD := build/$(TARGET)/$(CFG)
+BUILD := build/$(TARGET)/$(CFG)$(if $(filter 1,$(TRACE)),+t)
 
 # Verbosity: V=1 shows full commands
 ifeq ($(V),1)

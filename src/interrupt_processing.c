@@ -84,6 +84,9 @@ void tm_interrupt_thread_0_entry(void)
         return;
 
     while (1) {
+        TM_OPERATION_BEGIN(0);
+        TM_OPERATION_PASS(0, TM_OPERATION_HANDLER);
+
         /* Force an interrupt. The underlying RTOS must see that the
          * the interrupt handler is called from the appropriate software
          * interrupt or trap.
@@ -102,8 +105,11 @@ void tm_interrupt_thread_0_entry(void)
         if (status != TM_SUCCESS)
             return;
 
+        TM_OPERATION_TAKE(0);
+
         /* Increment this thread's counter. */
         tm_interrupt_thread_0_counter++;
+        TM_OPERATION_END(0);
     }
 }
 
@@ -115,6 +121,9 @@ void tm_interrupt_thread_0_entry(void)
  */
 void tm_interrupt_handler(void)
 {
+    TM_OPERATION_TAKE(TM_OPERATION_HANDLER);
+    TM_OPERATION_PASS(TM_OPERATION_HANDLER, 0);
+
     /* Increment the interrupt count. */
     tm_interrupt_handler_counter++;
 

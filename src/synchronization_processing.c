@@ -68,6 +68,8 @@ void tm_synchronization_processing_thread_0_entry(void)
     int status;
 
     while (1) {
+        TM_OPERATION_BEGIN(0);
+
         /* Get the semaphore. */
         status = tm_semaphore_get(0);
 
@@ -84,6 +86,7 @@ void tm_synchronization_processing_thread_0_entry(void)
 
         /* Increment the number of semaphore get/puts. */
         tm_synchronization_processing_counter++;
+        TM_OPERATION_END(0);
     }
 }
 

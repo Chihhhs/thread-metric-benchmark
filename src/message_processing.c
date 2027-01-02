@@ -72,6 +72,8 @@ void tm_message_processing_thread_0_entry(void)
     tm_message_sent[3] = 0x77778888;
 
     while (1) {
+        TM_OPERATION_BEGIN(0);
+
         /* Send a message to the queue. */
         if (tm_queue_send(0, tm_message_sent) != TM_SUCCESS)
             break;
@@ -89,6 +91,7 @@ void tm_message_processing_thread_0_entry(void)
 
         /* Increment the number of messages sent and received. */
         tm_message_processing_counter++;
+        TM_OPERATION_END(0);
     }
 }
 

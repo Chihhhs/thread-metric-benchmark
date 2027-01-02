@@ -190,6 +190,14 @@ checking). `BOARD=virt` builds for QEMU `virt`, to check correctness only:
 make threadx_c906_defconfig all BOARD=virt TM_TEST_DURATION=1 TM_TEST_CYCLES=1
 ```
 
+`TRACE=1`, with `CFG=TX` only, adds the trace points that RTMux's
+`scripts/wcet/decompose.py` splits an operation by; `build.sh --trace` passes it.
+The images report `config=TX+t` and print a trace after the last interval. Their
+counts are not results. They take `--sample-every=<n>` (trace every n-th round, 1
+to 1,024) and `--trace-ops=<n>` (rounds to trace, 1,024 by default). Without the
+option the marks in `src/` are empty and the images are what they were. See
+`docs/wcet/trace-format.md` in RTMux.
+
 `threadx_module_c906_defconfig` (`CFG=TXM`) builds the tests as U-mode modules,
 `tm_<test>.bin`. They do not boot by themselves: the resident that loads them
 comes from `ports_module/risc-v64/gnu/example_build/milkv-duo256m` in the

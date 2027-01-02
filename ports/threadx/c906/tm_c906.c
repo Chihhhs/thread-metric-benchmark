@@ -72,5 +72,9 @@ void tm_putchar(int c)
 
 void exit(int code)
 {
+#ifdef TM_TRACE
+    if (!code)
+        code = tm_operation_finish();
+#endif
     board_finish(code ? 1 : errors ? 2 : 0);
 }

@@ -81,6 +81,9 @@ void tm_preemptive_scheduling_initialize(void)
 void tm_preemptive_thread_0_entry(void)
 {
     while (1) {
+        TM_OPERATION_BEGIN(0);
+        TM_OPERATION_PASS(0, 1);
+
         /* Resume thread 1. */
         tm_thread_resume(1);
 
@@ -90,6 +93,7 @@ void tm_preemptive_thread_0_entry(void)
 
         /* Increment this thread's counter. */
         tm_preemptive_thread_0_counter++;
+        TM_OPERATION_END(0);
     }
 }
 
@@ -97,6 +101,9 @@ void tm_preemptive_thread_0_entry(void)
 void tm_preemptive_thread_1_entry(void)
 {
     while (1) {
+        TM_OPERATION_TAKE(1);
+        TM_OPERATION_PASS(1, 2);
+
         /* Resume thread 2. */
         tm_thread_resume(2);
 
@@ -116,6 +123,9 @@ void tm_preemptive_thread_1_entry(void)
 void tm_preemptive_thread_2_entry(void)
 {
     while (1) {
+        TM_OPERATION_TAKE(2);
+        TM_OPERATION_PASS(2, 3);
+
         /* Resume thread 3. */
         tm_thread_resume(3);
 
@@ -136,6 +146,9 @@ void tm_preemptive_thread_2_entry(void)
 void tm_preemptive_thread_3_entry(void)
 {
     while (1) {
+        TM_OPERATION_TAKE(3);
+        TM_OPERATION_PASS(3, 4);
+
         /* Resume thread 4. */
         tm_thread_resume(4);
 
@@ -156,6 +169,8 @@ void tm_preemptive_thread_3_entry(void)
 void tm_preemptive_thread_4_entry(void)
 {
     while (1) {
+        TM_OPERATION_TAKE(4);
+
         /* Increment this thread's counter. */
         tm_preemptive_thread_4_counter++;
 

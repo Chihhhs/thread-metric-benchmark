@@ -4,6 +4,9 @@
 # ports_module/risc-v64/gnu/example_build/milkv-duo256m.
 #   WIRING_H, UNWIRED=1   as for CFG=TX
 BOARD ?= milkv
+ifeq ($(TRACE),1)
+  $(error the modules have no trace points yet, so TRACE=1 cannot build them)
+endif
 ifneq ($(CFG),TXM)
   $(error CFG=$(CFG) is not TXM)
 endif

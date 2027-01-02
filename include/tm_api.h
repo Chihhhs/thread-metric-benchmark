@@ -148,6 +148,22 @@ void tm_cause_interrupt(void);
  */
 void tm_cause_interrupt_sync(void);
 
+/* Marks of the traced build (ports/common/c906/tm-operation.h); they are
+ * nothing in any other. An operation is one round of a test. Contexts are
+ * thread ids, or TM_OPERATION_HANDLER. BEGIN stands just before the first
+ * action and END right after the counter that ends the round; PASS hands the
+ * operation on before the action that lets another context run, and TAKE is
+ * where that context gets it.
+ */
+#ifdef TM_TRACE
+#include "tm-operation.h"
+#else
+#define TM_OPERATION_BEGIN(context) ((void) 0)
+#define TM_OPERATION_PASS(from, to) ((void) 0)
+#define TM_OPERATION_TAKE(context) ((void) 0)
+#define TM_OPERATION_END(context) ((void) 0)
+#endif
+
 
 /* Determine if a C++ compiler is being used.  If so, complete the standard
  * C conditional started above.

@@ -68,6 +68,8 @@ void tm_memory_allocation_thread_0_entry(void)
 
 
     while (1) {
+        TM_OPERATION_BEGIN(0);
+
         /* Allocate memory from pool. */
         status = tm_memory_pool_allocate(0, &memory_ptr);
 
@@ -84,6 +86,7 @@ void tm_memory_allocation_thread_0_entry(void)
 
         /* Increment the number of memory allocations sent and received. */
         tm_memory_allocation_counter++;
+        TM_OPERATION_END(0);
     }
 }
 

@@ -79,6 +79,8 @@ void tm_basic_processing_thread_0_entry(void)
     }
 
     while (1) {
+        TM_OPERATION_BEGIN(0);
+
         /* Snapshot the counter once per outer iteration so the volatile
          * qualifier does not force a memory reload on every inner-loop
          * access (which would measure memory traffic, not processing).
@@ -99,6 +101,7 @@ void tm_basic_processing_thread_0_entry(void)
 
         /* Increment the basic processing counter. */
         tm_basic_processing_counter++;
+        TM_OPERATION_END(0);
     }
 }
 
